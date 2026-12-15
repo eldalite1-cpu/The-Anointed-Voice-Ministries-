@@ -12,7 +12,7 @@ main{max-width:700px;margin:auto;padding:16px}
 input,textarea,select{width:100%;padding:9px;margin:5px 0;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;font:inherit}
 button.p{background:#3b2a6b;color:#fff;border:0;padding:10px 16px;border-radius:6px}
 button.d{background:#b33;color:#fff;border:0;padding:5px 9px;border-radius:5px;float:right}
-small{color:#666}.hide{display:none}
+small{color:#666}
 </style></head><body>
 <header><h1>Anointed Voice Ministries</h1>
 <div>Making Jesus Christ known in all the world</div></header>
@@ -24,4 +24,66 @@ const sb=supabase.createClient("https://njohcommjrzapwppfstv.supabase.co","sb_pu
 let user=null,isAdmin=false,tab="sermons";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const link=u=>/^https?:\/\//.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`
+const link=u=>/^https?:\/\//.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`:"";
+const tabs=[["sermons","Sermons"],["events","Events"],["announcements","News"],["giving_info","Giving"],["prayer","Prayer"],["account","Account"]];
+const forms={
+ sermons:[["title"],["speaker"],["sermon_date","date"],["video_url"],["audio_url"],["notes","textarea"]],
+ events:[["title"],["description","textarea"],["event_date","datetime-local"],["location"]],
+ announcements:[["title"],["body","textarea"]],
+ giving_info:[["method"],["details","textarea"]]};
+const order={sermons:"sermon_date",events:"event_date",announcements:"created_at",giving_info:"created_at"};
+function renderNav(){$("nav").innerHTML=tabs.map(t=>`<button onclick="go('${t[0]}')">${t[1]}</button>`).join("")}
+function go(t){tab=t;render()}
+function show(t){return t.replace(/\n/g,"<br>")}
+function item(t,r){
+ let h="";
+ if(t==="sermons")h=`<b>${esc(r.title)}</b><br><small>${esc(r.speaker||"")} ${esc(r.sermon_date||"")}</small><br>${link(r.video_url)} ${link(r.audio_url)}<br>${show(esc(r.notes||""))}`;
+ if(t==="events")h=`<b>${esc(r.title)}</b><br><small>${new Date(r.event_date).toLocaleString()} ${esc(r.location||"")}</small><br>${show(esc(r.description||""))}`;
+ if(t==="announcements")h=`<b>${esc(r.title)}</b><br><small>${new Date(r.created_at).toLocaleDateString()}</small><br>${show(esc(r.body||""))}`;
+ if(t==="giving_info")h=`<b>${esc(r.method)}</b><br>${show(esc(r.details||""))}`;
+ const del=isAdmin?`<button class="d" onclick="del('${t}','${r.id}')">Delete</button>`:"";
+ return `<div class="card">${del}${h}</div>`}
+async function del(t,id){if(!confirm("Delete this?"))return;await sb.from(t).delete().eq("id",id);render()}
+function adminForm(t){
+ return `<div class="card"><b>Add new (admin)</b><form onsubmit="add(event,'${t}')">`+
+ forms[t].map(f=>f[1]==="textarea"?`<textarea name="${f[0]}" placeholder="${f[0]}"></textarea>`:`<input name="${f[0]}" type="${f[1]||"text"}" placeholder="${f[0]}" ${f[0]==="title"||f[0]==="method"||f[0]==="event_date"?"required":""}>`).join("")+
+ `<button class="p">Save</button></form></div>`}
+async function add(e,t){e.preventDefault();const o={};
+ new FormData(e.target).forEach((v,k)=>{if(v!=="")o[k]=k==="event_date"?new Date(v).toISOString():v});
+ const{error}=await sb.from(t).insert(o);if(error)alert(error.message);else render()}
+async function render(){
+ const m=$("main");
+ if(order[tab]){
+  m.innerHTML="Loading...";
+  const{data,error}=await sb.from(tab).select("*").order(order[tab],{ascending:tab==="events"});
+  if(error){m.innerHTML="Error: "+esc(error.message);return}
+  m.innerHTML=(isAdmin?adminForm(tab):"")+(data.length?data.map(r=>item(tab,r)).join(""):"<p>Nothing here yet.</p>");
+ }else if(tab==="prayer"){
+  m.innerHTML=`<div class="card"><b>Send a prayer request</b><form onsubmit="pray(event)">
+  <input name="name" placeholder="Your name (optional)"><textarea name="message" required placeholder="Your request"></textarea>
+  <button class="p">Send</button></form></div><div id="plist"></div>`;
+  if(isAdmin){const{data}=await sb.from("prayer_requests").select("*").order("created_at",{ascending:false});
+   $("plist").innerHTML="<h3>Requests (admin only)</h3>"+(data||[]).map(r=>`<div class="card"><button class="d" onclick="del('prayer_requests','${r.id}')">Delete</button><b>${esc(r.name||"Anonymous")}</b><br>${show(esc(r.message))}</div>`).join("")}
+ }else if(tab==="account"){
+  if(user){m.innerHTML=`<div class="card">Signed in as <b>${esc(user.email)}</b>${isAdmin?" (admin)":""}<br><br><button class="p" onclick="out()">Sign out</button></div>`}
+  else m.innerHTML=`<div class="card"><b>Sign in or sign up</b><form onsubmit="login(event)">
+  <input name="full_name" placeholder="Full name (sign up only)"><input name="email" type="email" required placeholder="Email">
+  <input name="password" type="password" required minlength="6" placeholder="Password (6+ characters)">
+  <button class="p" name="mode" value="in">Sign in</button> <button class="p" name="mode" value="up" formnovalidate>Sign up</button></form></div>`}
+}
+async function pray(e){e.preventDefault();const f=new FormData(e.target);
+ const{error}=await sb.from("prayer_requests").insert({name:f.get("name")||null,message:f.get("message")});
+ if(error)alert(error.message);else{alert("Thank you. Your request was sent.");e.target.reset()}}
+async function login(e){e.preventDefault();const f=new FormData(e.target),mode=e.submitter.value;
+ const email=f.get("email"),password=f.get("password");
+ let r=mode==="up"?await sb.auth.signUp({email,password,options:{data:{full_name:f.get("full_name")}}}):await sb.auth.signInWithPassword({email,password});
+ if(r.error)return alert(r.error.message);
+ if(mode==="up"&&!r.data.session)alert("Check your email to confirm your account, then sign in.")}
+async function out(){await sb.auth.signOut()}
+async function setUser(s){
+ user=s?s.user:null;isAdmin=false;
+ if(user){const{data}=await sb.from("profiles").select("is_admin").eq("id",user.id).maybeSingle();isAdmin=!!(data&&data.is_admin)}
+ render()}
+sb.auth.onAuthStateChange((_e,s)=>setUser(s));
+renderNav();render();
+</script></body></html>
