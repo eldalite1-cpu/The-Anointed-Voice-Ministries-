@@ -1,48 +1,27 @@
-
--- TESTIMONIES TABLE
-create table testimonies (
-  id uuid primary key default gen_random_uuid(),
-  title text not null,
-  name text,
-  story text not null,
-  created_at timestamptz not null default now()
-);
-
-alter table testimonies enable row level security;
-
-create policy "read"
-on testimonies
-for select
-using (true);
-
-create policy "admin"
-on testimonies
-for all
-using (is_admin())
-with check (is_admin());
-
-
--- DEVOTIONS TABLE
-create table devotions (
-  id uuid primary key default gen_random_uuid(),
-  title text not null,
-  scripture text not null,
-  content text not null,
-  prayer text,
-  author text,
-  created_at timestamptz not null default now()
-);
-
-alter table devotions enable row level security;
-
-create policy "read devotions"
-on devotions
-for select
-using (true);
-
-create policy "admin manage devotions"
-on devotions
-for all
-using (is_admin())
-with check (is_admin());
-
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anointed Voice Ministries</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f6f4ef;color:#222}
+header{background:#3b2a6b;color:#fff;padding:20px;text-align:center}
+nav{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;background:#2c1f50;padding:8px}
+nav button{background:#5a46a0;color:#fff;border:0;padding:8px 12px;border-radius:6px}
+main{max-width:700px;margin:auto;padding:16px}
+.card{background:#fff;border-radius:10px;padding:14px;margin:10px 0;box-shadow:0 1px 3px #0002}
+input,textarea,select{width:100%;padding:9px;margin:5px 0;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;font:inherit}
+button.p{background:#3b2a6b;color:#fff;border:0;padding:10px 16px;border-radius:6px}
+button.d{background:#b33;color:#fff;border:0;padding:5px 9px;border-radius:5px;float:right}
+small{color:#666}.hide{display:none}
+</style></head><body>
+<header><h1>Anointed Voice Ministries</h1>
+<div>Making Jesus Christ known in all the world</div></header>
+<nav id="nav"></nav>
+<main id="main"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const sb=supabase.createClient("https://njohcommjrzapwppfstv.supabase.co","sb_publishable_40O6IlnbghSBYzDKPmieRA_zCdZh1BE");
+let user=null,isAdmin=false,tab="sermons";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const link=u=>/^https?:\/\//.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`
