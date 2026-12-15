@@ -1,90 +1,185 @@
-
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Anointed Voice Ministries: sermons, events, news, giving and prayer requests.">
+<meta name="theme-color" content="#3b2a6b">
 <title>Anointed Voice Ministries</title>
 <style>
 body{font-family:system-ui,sans-serif;margin:0;background:#f6f4ef;color:#222}
 header{background:#3b2a6b;color:#fff;padding:20px;text-align:center}
 nav{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;background:#2c1f50;padding:8px}
-nav button{background:#5a46a0;color:#fff;border:0;padding:8px 12px;border-radius:6px}
+nav button{background:#5a46a0;color:#fff;border:0;padding:10px 14px;border-radius:6px;font:inherit;cursor:pointer}
+nav button.on{background:#fff;color:#3b2a6b;font-weight:600}
 main{max-width:700px;margin:auto;padding:16px}
-.card{background:#fff;border-radius:10px;padding:14px;margin:10px 0;box-shadow:0 1px 3px #0002}
-input,textarea,select{width:100%;padding:9px;margin:5px 0;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;font:inherit}
-button.p{background:#3b2a6b;color:#fff;border:0;padding:10px 16px;border-radius:6px}
-button.d{background:#b33;color:#fff;border:0;padding:5px 9px;border-radius:5px;float:right}
-small{color:#666}.hide{display:none}
+.card{background:#fff;border-radius:10px;padding:14px;margin:10px 0;box-shadow:0 1px 3px #0002;overflow-wrap:anywhere}
+input,textarea{width:100%;padding:9px;margin:5px 0;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;font:inherit}
+textarea{min-height:90px}
+label{display:block;font-size:.85rem;color:#555;margin-top:8px}
+a{color:#3b2a6b}
+.links a{margin-right:12px}
+button.p{background:#3b2a6b;color:#fff;border:0;padding:10px 16px;border-radius:6px;font:inherit;cursor:pointer;margin-top:6px}
+button.d{background:#b33;color:#fff;border:0;padding:5px 9px;border-radius:5px;float:right;font:inherit;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+small{color:#666}
+footer{text-align:center;color:#666;font-size:.85rem;padding:20px}
 </style></head><body>
 <header><h1>Anointed Voice Ministries</h1>
 <div>Making Jesus Christ known in all the world</div></header>
-<nav id="nav"></nav>
+<nav id="nav" aria-label="Main"></nav>
 <main id="main"></main>
+<noscript><p style="text-align:center;padding:16px">Please turn on JavaScript to use this site.</p></noscript>
+<footer>&copy; <span id="yr"></span> Anointed Voice Ministries</footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const sb=supabase.createClient("https://njohcommjrzapwppfstv.supabase.co","sb_publishable_40O6IlnbghSBYzDKPmieRA_zCdZh1BE");
-let user=null,isAdmin=false,tab="sermons";
 const $=id=>document.getElementById(id);
+$("yr").textContent=new Date().getFullYear();
+if(typeof supabase==="undefined"){
+ $("main").innerHTML='<div class="card">Could not load the site. Check your internet connection and refresh the page.</div>';
+ throw new Error("Supabase library failed to load");
+}
+const sb=supabase.createClient("https://njohcommjrzapwppfstv.supabase.co","sb_publishable_40O6IlnbghSBYzDKPmieRA_zCdZh1BE");
+let user=null,isAdmin=false,tab="sermons",token=0;
+
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const link=u=>/^https?:\/\//.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`:"";
+const link=(u,label)=>/^https?:\/\//i.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${label}</a>`:"";
+const show=t=>t.replace(/\n/g,"<br>");
+const fmtDate=d=>{if(!d)return"";const x=new Date(/^\d{4}-\d{2}-\d{2}$/.test(d)?d+"T00:00:00":d);return isNaN(x)?esc(d):x.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"})};
+const fmtDateTime=d=>{if(!d)return"";const x=new Date(d);return isNaN(x)?esc(d):x.toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"})};
+
 const tabs=[["sermons","Sermons"],["events","Events"],["announcements","News"],["giving_info","Giving"],["prayer","Prayer"],["account","Account"]];
 const forms={
- sermons:[["title"],["speaker"],["sermon_date","date"],["video_url"],["audio_url"],["notes","textarea"]],
- events:[["title"],["description","textarea"],["event_date","datetime-local"],["location"]],
- announcements:[["title"],["body","textarea"]],
- giving_info:[["method"],["details","textarea"]]};
+ sermons:[["title","Title"],["speaker","Speaker"],["sermon_date","Date","date"],["video_url","Video link (https://...)","url"],["audio_url","Audio link (https://...)","url"],["notes","Notes","textarea"]],
+ events:[["title","Title"],["description","Description","textarea"],["event_date","Date and time","datetime-local"],["location","Location"]],
+ announcements:[["title","Title"],["body","Message","textarea"]],
+ giving_info:[["method","Giving method"],["details","Details","textarea"]]};
+const required=["title","method","event_date"];
 const order={sermons:"sermon_date",events:"event_date",announcements:"created_at",giving_info:"created_at"};
-function renderNav(){$("nav").innerHTML=tabs.map(t=>`<button onclick="go('${t[0]}')">${t[1]}</button>`).join("")}
+
+function renderNav(){
+ $("nav").innerHTML=tabs.map(t=>`<button type="button" class="${t[0]===tab?"on":""}" ${t[0]===tab?'aria-current="page"':""} onclick="go('${t[0]}')">${t[1]}</button>`).join("");
+}
 function go(t){tab=t;render()}
-function show(t){return t.replace(/\n/g,"<br>")}
+
 function item(t,r){
  let h="";
- if(t==="sermons")h=`<b>${esc(r.title)}</b><br><small>${esc(r.speaker||"")} ${esc(r.sermon_date||"")}</small><br>${link(r.video_url)} ${link(r.audio_url)}<br>${show(esc(r.notes||""))}`;
- if(t==="events")h=`<b>${esc(r.title)}</b><br><small>${new Date(r.event_date).toLocaleString()} ${esc(r.location||"")}</small><br>${show(esc(r.description||""))}`;
- if(t==="announcements")h=`<b>${esc(r.title)}</b><br><small>${new Date(r.created_at).toLocaleDateString()}</small><br>${show(esc(r.body||""))}`;
+ if(t==="sermons")h=`<b>${esc(r.title)}</b><br><small>${esc(r.speaker||"")} ${fmtDate(r.sermon_date)}</small><div class="links">${link(r.video_url,"Watch video")}${link(r.audio_url,"Listen to audio")}</div>${show(esc(r.notes||""))}`;
+ if(t==="events")h=`<b>${esc(r.title)}</b><br><small>${fmtDateTime(r.event_date)} ${esc(r.location||"")}</small><br>${show(esc(r.description||""))}`;
+ if(t==="announcements")h=`<b>${esc(r.title)}</b><br><small>${fmtDate(r.created_at)}</small><br>${show(esc(r.body||""))}`;
  if(t==="giving_info")h=`<b>${esc(r.method)}</b><br>${show(esc(r.details||""))}`;
- const del=isAdmin?`<button class="d" onclick="del('${t}','${r.id}')">Delete</button>`:"";
- return `<div class="card">${del}${h}</div>`}
-async function del(t,id){if(!confirm("Delete this?"))return;await sb.from(t).delete().eq("id",id);render()}
+ const delBtn=isAdmin?`<button type="button" class="d" onclick="del('${t}','${esc(r.id)}')">Delete</button>`:"";
+ return `<div class="card">${delBtn}${h}</div>`;
+}
+
+async function del(t,id){
+ if(!confirm("Delete this?"))return;
+ const{data,error}=await sb.from(t).delete().eq("id",id).select();
+ if(error)alert(error.message);
+ else if(!data||!data.length)alert("Nothing was deleted. Check that your account is an admin.");
+ render();
+}
+
 function adminForm(t){
  return `<div class="card"><b>Add new (admin)</b><form onsubmit="add(event,'${t}')">`+
- forms[t].map(f=>f[1]==="textarea"?`<textarea name="${f[0]}" placeholder="${f[0]}"></textarea>`:`<input name="${f[0]}" type="${f[1]||"text"}" placeholder="${f[0]}" ${f[0]==="title"||f[0]==="method"||f[0]==="event_date"?"required":""}>`).join("")+
- `<button class="p">Save</button></form></div>`}
-async function add(e,t){e.preventDefault();const o={};
- new FormData(e.target).forEach((v,k)=>{if(v!=="")o[k]=k==="event_date"?new Date(v).toISOString():v});
- const{error}=await sb.from(t).insert(o);if(error)alert(error.message);else render()}
+ forms[t].map(([n,l,ty])=>{
+  const r=required.includes(n)?" required":"";
+  const lab=`<label for="f_${n}">${l}${r?" *":""}</label>`;
+  return lab+(ty==="textarea"?`<textarea id="f_${n}" name="${n}"${r}></textarea>`:`<input id="f_${n}" name="${n}" type="${ty||"text"}"${r}>`);
+ }).join("")+`<button class="p">Save</button></form></div>`;
+}
+
+async function add(e,t){
+ e.preventDefault();
+ const f=e.target,b=f.querySelector("button");b.disabled=true;
+ const o={};
+ new FormData(f).forEach((v,k)=>{v=String(v).trim();if(v!=="")o[k]=k==="event_date"?new Date(v).toISOString():v});
+ const{error}=await sb.from(t).insert(o);
+ b.disabled=false;
+ if(error)alert(error.message);else render();
+}
+
 async function render(){
- const m=$("main");
+ const my=++token,m=$("main");
+ renderNav();
  if(order[tab]){
-  m.innerHTML="Loading...";
+  m.innerHTML="<p>Loading...</p>";
   const{data,error}=await sb.from(tab).select("*").order(order[tab],{ascending:tab==="events"});
-  if(error){m.innerHTML="Error: "+esc(error.message);return}
-  m.innerHTML=(isAdmin?adminForm(tab):"")+(data.length?data.map(r=>item(tab,r)).join(""):"<p>Nothing here yet.</p>");
+  if(my!==token)return;
+  if(error){m.innerHTML='<div class="card">Error: '+esc(error.message)+"</div>";return}
+  const rows=data||[];
+  let list;
+  if(tab==="events"){
+   const now=Date.now();
+   const up=rows.filter(r=>new Date(r.event_date)>=now);
+   const past=rows.filter(r=>!(new Date(r.event_date)>=now)).reverse();
+   list=(up.length?up.map(r=>item(tab,r)).join(""):"<p>No upcoming events.</p>")+(past.length?"<h3>Past events</h3>"+past.map(r=>item(tab,r)).join(""):"");
+  }else list=rows.length?rows.map(r=>item(tab,r)).join(""):"<p>Nothing here yet.</p>";
+  m.innerHTML=(isAdmin?adminForm(tab):"")+list;
  }else if(tab==="prayer"){
   m.innerHTML=`<div class="card"><b>Send a prayer request</b><form onsubmit="pray(event)">
-  <input name="name" placeholder="Your name (optional)"><textarea name="message" required placeholder="Your request"></textarea>
+  <label for="pn">Your name (optional)</label><input id="pn" name="name" maxlength="100" autocomplete="name">
+  <label for="pm">Your request *</label><textarea id="pm" name="message" required maxlength="2000"></textarea>
   <button class="p">Send</button></form></div><div id="plist"></div>`;
-  if(isAdmin){const{data}=await sb.from("prayer_requests").select("*").order("created_at",{ascending:false});
-   $("plist").innerHTML="<h3>Requests (admin only)</h3>"+(data||[]).map(r=>`<div class="card"><button class="d" onclick="del('prayer_requests','${r.id}')">Delete</button><b>${esc(r.name||"Anonymous")}</b><br>${show(esc(r.message))}</div>`).join("")}
+  if(isAdmin){
+   const{data,error}=await sb.from("prayer_requests").select("*").order("created_at",{ascending:false});
+   if(my!==token)return;
+   $("plist").innerHTML="<h3>Requests (admin only)</h3>"+(error?'<div class="card">Error: '+esc(error.message)+"</div>":
+    (data&&data.length?data.map(r=>`<div class="card"><button type="button" class="d" onclick="del('prayer_requests','${esc(r.id)}')">Delete</button><b>${esc(r.name||"Anonymous")}</b><br><small>${fmtDate(r.created_at)}</small><br>${show(esc(r.message))}</div>`).join(""):"<p>No requests yet.</p>"));
+  }
  }else if(tab==="account"){
-  if(user){m.innerHTML=`<div class="card">Signed in as <b>${esc(user.email)}</b>${isAdmin?" (admin)":""}<br><br><button class="p" onclick="out()">Sign out</button></div>`}
-  else m.innerHTML=`<div class="card"><b>Sign in or sign up</b><form onsubmit="login(event)">
-  <input name="full_name" placeholder="Full name (sign up only)"><input name="email" type="email" required placeholder="Email">
-  <input name="password" type="password" required minlength="6" placeholder="Password (6+ characters)">
-  <button class="p" name="mode" value="in">Sign in</button> <button class="p" name="mode" value="up" formnovalidate>Sign up</button></form></div>`}
+  if(user){
+   m.innerHTML=`<div class="card">Signed in as <b>${esc(user.email)}</b>${isAdmin?" (admin)":""}<br><br><button type="button" class="p" onclick="out()">Sign out</button></div>`;
+  }else{
+   m.innerHTML=`<div class="card"><b>Sign in or sign up</b><form onsubmit="event.preventDefault();auth(this,'in')">
+   <label for="an">Full name (sign up only)</label><input id="an" name="full_name" autocomplete="name">
+   <label for="ae">Email</label><input id="ae" name="email" type="email" required autocomplete="email">
+   <label for="ap">Password (6+ characters)</label><input id="ap" name="password" type="password" required minlength="6" autocomplete="current-password">
+   <button class="p">Sign in</button> <button type="button" class="p" onclick="auth(this.form,'up')">Sign up</button></form></div>`;
+  }
+ }
 }
-async function pray(e){e.preventDefault();const f=new FormData(e.target);
- const{error}=await sb.from("prayer_requests").insert({name:f.get("name")||null,message:f.get("message")});
- if(error)alert(error.message);else{alert("Thank you. Your request was sent.");e.target.reset()}}
-async function login(e){e.preventDefault();const f=new FormData(e.target),mode=e.submitter.value;
- const email=f.get("email"),password=f.get("password");
- let r=mode==="up"?await sb.auth.signUp({email,password,options:{data:{full_name:f.get("full_name")}}}):await sb.auth.signInWithPassword({email,password});
- if(r.error)return alert(r.error.message);
- if(mode==="up"&&!r.data.session)alert("Check your email to confirm your account, then sign in.")}
+
+async function pray(e){
+ e.preventDefault();
+ const f=e.target,b=f.querySelector("button"),d=new FormData(f);
+ const message=String(d.get("message")||"").trim();
+ if(!message)return alert("Please write your prayer request.");
+ b.disabled=true;
+ const{error}=await sb.from("prayer_requests").insert({name:String(d.get("name")||"").trim()||null,message});
+ b.disabled=false;
+ if(error)alert(error.message);else{alert("Thank you. Your request was sent.");f.reset()}
+}
+
+async function auth(f,mode){
+ const el=f.elements,email=el.email.value.trim(),password=el.password.value;
+ if(!email||!el.email.checkValidity())return alert("Please enter a valid email address.");
+ if(password.length<6)return alert("Password must be at least 6 characters.");
+ const btns=f.querySelectorAll("button");btns.forEach(b=>b.disabled=true);
+ try{
+  const r=mode==="up"
+   ?await sb.auth.signUp({email,password,options:{data:{full_name:el.full_name.value.trim()}}})
+   :await sb.auth.signInWithPassword({email,password});
+  if(r.error)alert(r.error.message);
+  else if(mode==="up"&&!r.data.session)alert("Check your email to confirm your account, then sign in.");
+ }catch(err){alert("Something went wrong. Please try again.")}
+ btns.forEach(b=>b.disabled=false);
+}
+
 async function out(){await sb.auth.signOut()}
+
 async function setUser(s){
- user=s?s.user:null;isAdmin=false;
- if(user){const{data}=await sb.from("profiles").select("is_admin").eq("id",user.id).maybeSingle();isAdmin=!!(data&&data.is_admin)}
- render()}
-sb.auth.onAuthStateChange((_e,s)=>setUser(s));
-renderNav();render();
+ const u=s?s.user:null;
+ let admin=false;
+ if(u){
+  const{data}=await sb.from("profiles").select("is_admin").eq("id",u.id).maybeSingle();
+  admin=!!(data&&data.is_admin);
+ }
+ // Only redraw when something changed, so a token refresh doesn't wipe a form being filled in.
+ const changed=(u?u.id:null)!==(user?user.id:null)||admin!==isAdmin;
+ user=u;isAdmin=admin;
+ if(changed)render();
+}
+
+// setTimeout avoids a known supabase-js deadlock when calling the API inside this callback.
+sb.auth.onAuthStateChange((_e,s)=>{setTimeout(()=>setUser(s),0)});
+render();
 </script></body></html>
