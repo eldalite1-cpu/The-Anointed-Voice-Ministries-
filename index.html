@@ -12,6 +12,9 @@ main{max-width:700px;margin:auto;padding:16px}
 input,textarea,select{width:100%;padding:9px;margin:5px 0;box-sizing:border-box;border:1px solid #bbb;border-radius:6px;font:inherit}
 button.p{background:#3b2a6b;color:#fff;border:0;padding:10px 16px;border-radius:6px}
 button.d{background:#b33;color:#fff;border:0;padding:5px 9px;border-radius:5px;float:right}
+a.dl{display:inline-block;background:#3b2a6b;color:#fff;padding:8px 12px;border-radius:6px;text-decoration:none;margin:6px 6px 6px 0}
+.rep{background:#efe9ff;padding:8px;border-radius:6px;margin-top:8px}
+.badge{background:#fc6;color:#531;padding:2px 7px;border-radius:5px;font-size:12px}
 small{color:#666}
 </style></head><body>
 <header><h1>Anointed Voice Ministries</h1>
@@ -24,46 +27,83 @@ const sb=supabase.createClient("https://njohcommjrzapwppfstv.supabase.co","sb_pu
 let user=null,isAdmin=false,tab="sermons";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const link=u=>/^https?:\/\//.test(u||"")?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`:"";
-const tabs=[["sermons","Sermons"],["events","Events"],["announcements","News"],["giving_info","Giving"],["prayer","Prayer"],["account","Account"]];
+const isUrl=u=>/^https?:\/\//.test(u||"");
+const isYT=u=>/youtu\.?be/.test(u||"");
+const dlUrl=u=>/\/storage\/v1\/object\/public\//.test(u)?u+(u.includes("?")?"&":"?")+"download":u;
+function media(u,type){
+ if(!isUrl(u))return "";
+ let p="",label="Download "+(type==="a"?"audio":"video");
+ if(type==="a")p=`<audio controls preload="none" style="width:100%" src="${esc(u)}"></audio>`;
+ else if(isYT(u))label="Watch on YouTube";
+ else p=`<video controls preload="none" style="width:100%" src="${esc(u)}"></video>`;
+ return `<div>${p}<a class="dl" href="${esc(dlUrl(u))}" target="_blank" rel="noopener">${label}</a></div>`}
+const tabs=[["sermons","Sermons"],["devotions","Devotions"],["testimonies","Testimonies"],["announcements","News"],["giving_info","Giving"],["prayer","Prayer"],["account","Account"]];
 const forms={
- sermons:[["title"],["speaker"],["sermon_date","date"],["video_url"],["audio_url"],["notes","textarea"]],
- events:[["title"],["description","textarea"],["event_date","datetime-local"],["location"]],
+ sermons:[["title"],["speaker"],["sermon_date","date"],["video_url","text","YouTube link (optional)"],["audio_file","file","Audio file (mp3)"],["video_file","file","Video file"],["notes","textarea"]],
+ devotions:[["title"],["scripture"],["author"],["content","textarea"],["prayer","textarea"],["file_file","file","Downloadable file (PDF, audio, etc.)"]],
  announcements:[["title"],["body","textarea"]],
  giving_info:[["method"],["details","textarea"]]};
-const order={sermons:"sermon_date",events:"event_date",announcements:"created_at",giving_info:"created_at"};
+const order={sermons:["sermon_date",false],devotions:["created_at",false],announcements:["created_at",false],giving_info:["created_at",false]};
 function renderNav(){$("nav").innerHTML=tabs.map(t=>`<button onclick="go('${t[0]}')">${t[1]}</button>`).join("")}
 function go(t){tab=t;render()}
 function show(t){return t.replace(/\n/g,"<br>")}
 function item(t,r){
  let h="";
- if(t==="sermons")h=`<b>${esc(r.title)}</b><br><small>${esc(r.speaker||"")} ${esc(r.sermon_date||"")}</small><br>${link(r.video_url)} ${link(r.audio_url)}<br>${show(esc(r.notes||""))}`;
- if(t==="events")h=`<b>${esc(r.title)}</b><br><small>${new Date(r.event_date).toLocaleString()} ${esc(r.location||"")}</small><br>${show(esc(r.description||""))}`;
+ if(t==="sermons")h=`<b>${esc(r.title)}</b><br><small>${esc(r.speaker||"")} ${esc(r.sermon_date||"")}</small><br>${media(r.audio_url,"a")}${media(r.video_url,"v")}${show(esc(r.notes||""))}`;
+ if(t==="devotions")h=`<b>${esc(r.title)}</b><br><small>${esc(r.scripture||"")} ${esc(r.author||"")} ${new Date(r.created_at).toLocaleDateString()}</small><br>${show(esc(r.content||""))}${r.prayer?`<p><i>Prayer: ${show(esc(r.prayer))}</i></p>`:""}${isUrl(r.file_url)?`<a class="dl" href="${esc(dlUrl(r.file_url))}" target="_blank" rel="noopener">Download</a>`:""}`;
  if(t==="announcements")h=`<b>${esc(r.title)}</b><br><small>${new Date(r.created_at).toLocaleDateString()}</small><br>${show(esc(r.body||""))}`;
  if(t==="giving_info")h=`<b>${esc(r.method)}</b><br>${show(esc(r.details||""))}`;
  const del=isAdmin?`<button class="d" onclick="del('${t}','${r.id}')">Delete</button>`:"";
  return `<div class="card">${del}${h}</div>`}
+function tItem(r){
+ const st=r.approved?"":`<span class="badge">Pending approval</span><br>`;
+ const adm=isAdmin?`<button class="d" onclick="del('testimonies','${r.id}')">Delete</button><button class="d" style="background:#2a7;margin-right:6px" onclick="approve('${r.id}',${r.approved})">${r.approved?"Unpublish":"Approve"}</button>`:"";
+ return `<div class="card">${adm}${st}<b>${esc(r.title)}</b><br><small>${esc(r.name||"Anonymous")} - ${new Date(r.created_at).toLocaleDateString()}</small><br>${show(esc(r.story))}</div>`}
 async function del(t,id){if(!confirm("Delete this?"))return;await sb.from(t).delete().eq("id",id);render()}
+async function approve(id,cur){const{error}=await sb.from("testimonies").update({approved:!cur}).eq("id",id);if(error)alert(error.message);else render()}
 function adminForm(t){
  return `<div class="card"><b>Add new (admin)</b><form onsubmit="add(event,'${t}')">`+
- forms[t].map(f=>f[1]==="textarea"?`<textarea name="${f[0]}" placeholder="${f[0]}"></textarea>`:`<input name="${f[0]}" type="${f[1]||"text"}" placeholder="${f[0]}" ${f[0]==="title"||f[0]==="method"||f[0]==="event_date"?"required":""}>`).join("")+
+ forms[t].map(f=>{const n=f[0],ty=f[1]||"text",lb=f[2]||n;
+  if(ty==="textarea")return `<textarea name="${n}" placeholder="${lb}"></textarea>`;
+  if(ty==="file")return `<small>${lb}</small><input name="${n}" type="file">`;
+  return `<input name="${n}" type="${ty}" placeholder="${lb}" ${n==="title"||n==="method"?"required":""}>`}).join("")+
  `<button class="p">Save</button></form></div>`}
-async function add(e,t){e.preventDefault();const o={};
- new FormData(e.target).forEach((v,k)=>{if(v!=="")o[k]=k==="event_date"?new Date(v).toISOString():v});
- const{error}=await sb.from(t).insert(o);if(error)alert(error.message);else render()}
+async function add(e,t){e.preventDefault();
+ const btn=e.target.querySelector("button"),o={};
+ btn.disabled=true;btn.textContent="Saving... please wait";
+ const fail=m=>{alert(m);btn.disabled=false;btn.textContent="Save"};
+ for(const[k,v]of new FormData(e.target).entries()){
+  if(v instanceof File){
+   if(!v.size)continue;
+   const path=Date.now()+"-"+v.name.replace(/[^\w.\-]/g,"_");
+   const{error}=await sb.storage.from("media").upload(path,v);
+   if(error)return fail("Upload failed: "+error.message);
+   o[k.replace("_file","_url")]=sb.storage.from("media").getPublicUrl(path).data.publicUrl;
+  }else if(v!=="")o[k]=v}
+ const{error}=await sb.from(t).insert(o);
+ if(error)return fail(error.message);
+ render()}
 async function render(){
  const m=$("main");
  if(order[tab]){
   m.innerHTML="Loading...";
-  const{data,error}=await sb.from(tab).select("*").order(order[tab],{ascending:tab==="events"});
+  const{data,error}=await sb.from(tab).select("*").order(order[tab][0],{ascending:order[tab][1]});
   if(error){m.innerHTML="Error: "+esc(error.message);return}
   m.innerHTML=(isAdmin?adminForm(tab):"")+(data.length?data.map(r=>item(tab,r)).join(""):"<p>Nothing here yet.</p>");
+ }else if(tab==="testimonies"){
+  m.innerHTML=`<div class="card"><b>Share your testimony</b><form onsubmit="testify(event)">
+  <input name="title" required placeholder="Title"><input name="name" placeholder="Your name (optional)">
+  <textarea name="story" required placeholder="Your testimony"></textarea>
+  <button class="p">Submit</button></form><small>Testimonies are published after approval.</small></div><div id="tlist">Loading...</div>`;
+  const{data,error}=await sb.from("testimonies").select("*").order("created_at",{ascending:false});
+  $("tlist").innerHTML=error?"Error: "+esc(error.message):((data&&data.length)?data.map(tItem).join(""):"<p>No testimonies yet.</p>")
  }else if(tab==="prayer"){
   m.innerHTML=`<div class="card"><b>Send a prayer request</b><form onsubmit="pray(event)">
   <input name="name" placeholder="Your name (optional)"><textarea name="message" required placeholder="Your request"></textarea>
-  <button class="p">Send</button></form></div><div id="plist"></div>`;
-  if(isAdmin){const{data}=await sb.from("prayer_requests").select("*").order("created_at",{ascending:false});
-   $("plist").innerHTML="<h3>Requests (admin only)</h3>"+(data||[]).map(r=>`<div class="card"><button class="d" onclick="del('prayer_requests','${r.id}')">Delete</button><b>${esc(r.name||"Anonymous")}</b><br>${show(esc(r.message))}</div>`).join("")}
+  <button class="p">Send</button></form>${user?"":"<small>Sign in from the Account tab before sending if you want to see our reply here.</small>"}</div><div id="plist"></div>`;
+  if(user){
+   const{data}=await sb.from("prayer_requests").select("*").order("created_at",{ascending:false});
+   $("plist").innerHTML=`<h3>${isAdmin?"All requests (admin)":"Your requests and replies"}</h3>`+((data&&data.length)?data.map(r=>`<div class="card">${isAdmin?`<button class="d" onclick="del('prayer_requests','${r.id}')">Delete</button>`:""}<b>${esc(r.name||"Anonymous")}</b><br>${show(esc(r.message))}${r.reply?`<div class="rep"><small>Reply:</small><br>${show(esc(r.reply))}</div>`:""}${isAdmin?`<textarea id="r_${r.id}" placeholder="Write a reply">${esc(r.reply||"")}</textarea><button class="p" onclick="reply('${r.id}')">Save reply</button>`:""}</div>`).join(""):"<p>No requests yet.</p>")}
  }else if(tab==="account"){
   if(user){m.innerHTML=`<div class="card">Signed in as <b>${esc(user.email)}</b>${isAdmin?" (admin)":""}<br><br><button class="p" onclick="out()">Sign out</button></div>`}
   else m.innerHTML=`<div class="card"><b>Sign in or sign up</b><form onsubmit="login(event)">
@@ -71,9 +111,15 @@ async function render(){
   <input name="password" type="password" required minlength="6" placeholder="Password (6+ characters)">
   <button class="p" name="mode" value="in">Sign in</button> <button class="p" name="mode" value="up" formnovalidate>Sign up</button></form></div>`}
 }
+async function testify(e){e.preventDefault();const f=new FormData(e.target);
+ const{error}=await sb.from("testimonies").insert({title:f.get("title"),name:f.get("name")||null,story:f.get("story")});
+ if(error)alert(error.message);else{alert("Thank you. Your testimony will appear once it is approved.");e.target.reset();render()}}
 async function pray(e){e.preventDefault();const f=new FormData(e.target);
  const{error}=await sb.from("prayer_requests").insert({name:f.get("name")||null,message:f.get("message")});
- if(error)alert(error.message);else{alert("Thank you. Your request was sent.");e.target.reset()}}
+ if(error)alert(error.message);else{alert("Thank you. Your request was sent.");e.target.reset();render()}}
+async function reply(id){const v=$("r_"+id).value;
+ const{error}=await sb.from("prayer_requests").update({reply:v,replied_at:new Date().toISOString()}).eq("id",id);
+ if(error)alert(error.message);else{alert("Reply saved");render()}}
 async function login(e){e.preventDefault();const f=new FormData(e.target),mode=e.submitter.value;
  const email=f.get("email"),password=f.get("password");
  let r=mode==="up"?await sb.auth.signUp({email,password,options:{data:{full_name:f.get("full_name")}}}):await sb.auth.signInWithPassword({email,password});
